@@ -1,0 +1,417 @@
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { TrendingUp, Wallet, ShoppingCart, BarChart3, ArrowUpRight, ArrowDownRight, Newspaper, Bell, X, Landmark, AlertCircle } from 'lucide-react';
+
+// 초기 주식 데이터 설정
+const INITIAL_STOCKS = [
+  { id: '1', name: '왈도 전자', symbol: 'WALDO', price: 72000, history: [], bias: 0 },
+  { id: '2', name: '모잉 하이물약', symbol: 'MOING', price: 185000, history: [], bias: 0 },
+  { id: '3', name: '김길 자동차', symbol: 'KIMGIL', price: 240000, history: [], bias: 0 },
+  { id: '4', name: '장마군 병원', symbol: 'JANGMA', price: 190000, history: [], bias: 0 },
+  { id: '5', name: '여까프로', symbol: 'YEOKKA', price: 105000, history: [], bias: 0 },
+];
+
+const NEWS_TEMPLATES = [
+  { text: "획기적인 신기술 개발 소식에 업계가 들썩이고 있습니다.", type: "good", effect: 0.12 },
+  { text: "역대급 실적 발표로 투자자들의 매수세가 강력하게 유입됩니다.", type: "good", effect: 0.18 },
+  { text: "글로벌 시장 진출 계약 성공 소식에 장밋빛 전망이 쏟아집니다.", type: "good", effect: 0.22 },
+  { text: "예상치 못한 기술 결함 발견으로 신뢰도에 타격을 입었습니다.", type: "bad", effect: -0.15 },
+  { text: "시장 점유율 하락 우려 섞인 보고서가 나오며 투자 심리가 위축됩니다.", type: "bad", effect: -0.12 },
+  { text: "내부 갈등 소식이 전해지며 주가가 하락 압력을 받고 있습니다.", type: "bad", effect: -0.25 },
+  { text: "원자재 가격 상승으로 인한 수익성 악화가 우려되는 상황입니다.", type: "bad", effect: -0.08 },
+];
+
+const App = () => {
+  const [stocks, setStocks] = useState(INITIAL_STOCKS);
+  const [balance, setBalance] = useState(10000000); 
+  const [loan, setLoan] = useState(0); // 대출금액
+  const [portfolio, setPortfolio] = useState({}); 
+  const [selectedStockId, setSelectedStockId] = useState('1');
+  const [logs, setLogs] = useState([]);
+  const [news, setNews] = useState([]);
+  const [notification, setNotification] = useState(null);
+
+  const closeNotification = useCallback(() => setNotification(null), []);
+
+  useEffect(() => {
+    if (notification) {
+      const timer = setTimeout(() => {
+        setNotification(null);
+      }, 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [notification]);
+
+  // 메인 게임 루프 (가격 변동 및 뉴스 발생)
+  useEffect(() => {
+    const interval = setInterval(() => {
+      // 1. 가격 변동 로직
+      setStocks((prevStocks) =>
+        prevStocks.map((stock) => {
+          const randomFactor = (Math.random() - 0.5) * 0.05;
+          const biasFactor = stock.bias;
+          const totalChange = randomFactor + biasFactor;
+          
+          const newPrice = Math.max(1000, Math.floor(stock.price * (1 + totalChange)));
+          const newHistory = [...stock.history, { 
+            time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'}), 
+            price: newPrice 
+          }].slice(-20);
+          
+          // 뉴스 효과 감쇠 (조금 더 빠르게 정상화)
+          const nextBias = biasFactor * 0.65;
+          
+          return { ...stock, price: newPrice, history: newHistory, bias: Math.abs(nextBias) < 0.001 ? 0 : nextBias };
+        })
+      );
+
+      // 2. 랜덤 뉴스 발생 (확률 35%로 상향)
+      if (Math.random() < 0.35) {
+        const targetStock = stocks[Math.floor(Math.random() * stocks.length)];
+        const template = NEWS_TEMPLATES[Math.floor(Math.random() * NEWS_TEMPLATES.length)];
+        
+        const newNewsItem = {
+          id: Date.now(),
+          stockName: targetStock.name,
+          stockId: targetStock.id,
+          content: template.text,
+          type: template.type,
+          time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})
+        };
+
+        setNews(prev => [newNewsItem, ...prev].slice(0, 15));
+        setNotification(newNewsItem);
+        
+        setStocks(prev => prev.map(s => 
+          s.id === targetStock.id ? { ...s, bias: template.effect } : s
+        ));
+      }
+
+      // 3. 대출 이자 발생 (매 틱마다 대출금의 0.1%씩 이자 누적)
+      if (loan > 0) {
+        const interest = Math.floor(loan * 0.001);
+        setLoan(prev => prev + interest);
+      }
+    }, 2000); // 업데이트 주기를 2초로 단축
+
+    return () => clearInterval(interval);
+  }, [stocks, loan]);
+
+  const selectedStock = stocks.find(s => s.id === selectedStockId);
+  
+  const totalStockValue = useMemo(() => {
+    return Object.entries(portfolio).reduce((acc, [id, qty]) => {
+      const stock = stocks.find(s => s.id === id);
+      return acc + (stock ? stock.price * qty : 0);
+    }, 0);
+  }, [portfolio, stocks]);
+
+  const netWorth = balance + totalStockValue - loan;
+
+  const addLog = (msg) => {
+    setLogs(prev => [ { id: Date.now(), msg, time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'}) }, ...prev ].slice(0, 5));
+  };
+
+  const handleBuy = (quantity) => {
+    const cost = selectedStock.price * quantity;
+    if (balance >= cost) {
+      setBalance(prev => prev - cost);
+      setPortfolio(prev => ({
+        ...prev,
+        [selectedStockId]: (prev[selectedStockId] || 0) + quantity
+      }));
+      addLog(`${selectedStock.name} ${quantity}주 매수 완료`);
+    } else {
+      addLog("잔액이 부족합니다.");
+    }
+  };
+
+  const handleSell = (quantity) => {
+    const currentQty = portfolio[selectedStockId] || 0;
+    if (currentQty >= quantity) {
+      const revenue = selectedStock.price * quantity;
+      setBalance(prev => prev + revenue);
+      setPortfolio(prev => ({
+        ...prev,
+        [selectedStockId]: currentQty - quantity
+      }));
+      addLog(`${selectedStock.name} ${quantity}주 매도 완료`);
+    } else {
+      addLog("보유 수량이 부족합니다.");
+    }
+  };
+
+  const takeLoan = (amount) => {
+    if (loan + amount > 50000000) { // 대출 한도 5000만원
+      addLog("대출 한도를 초과했습니다.");
+      return;
+    }
+    setLoan(prev => prev + amount);
+    setBalance(prev => prev + amount);
+    addLog(`${amount.toLocaleString()}원 대출 실행`);
+  };
+
+  const repayLoan = (amount) => {
+    if (balance >= amount && loan >= amount) {
+      setBalance(prev => prev - amount);
+      setLoan(prev => prev - amount);
+      addLog(`${amount.toLocaleString()}원 대출 상환`);
+    } else if (loan < amount && balance >= loan) {
+        setBalance(prev => prev - loan);
+        setLoan(0);
+        addLog(`대출 전액 상환 완료`);
+    } else {
+      addLog("상환할 금액이나 잔액이 부족합니다.");
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 p-4 md:p-8 font-sans text-slate-900 relative overflow-x-hidden">
+      
+      {/* 뉴스 알림 토스트 */}
+      {notification && (
+        <div className="fixed top-6 right-6 z-50 animate-in fade-in slide-in-from-right-8 duration-300">
+          <div className={`flex items-start gap-4 p-4 rounded-2xl shadow-2xl border ${notification.type === 'good' ? 'bg-white border-red-200' : 'bg-white border-blue-200'} min-w-[320px] max-w-[400px]`}>
+            <div className={`p-2 rounded-xl ${notification.type === 'good' ? 'bg-red-50 text-red-500' : 'bg-blue-50 text-blue-500'}`}>
+              <Bell size={20} className="animate-bounce" />
+            </div>
+            <div className="flex-1">
+              <div className="flex justify-between items-center mb-1">
+                <p className="text-xs font-black text-slate-400 uppercase tracking-tighter">Breaking News</p>
+                <button onClick={closeNotification} className="text-slate-300 hover:text-slate-500 transition-colors">
+                  <X size={16} />
+                </button>
+              </div>
+              <p className="text-sm font-bold text-slate-800 mb-1">[{notification.stockName}] 특보</p>
+              <p className="text-xs text-slate-600 line-clamp-2">{notification.content}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="max-w-6xl mx-auto space-y-6">
+        <header className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex items-center space-x-3">
+            <div className="p-3 bg-blue-100 text-blue-600 rounded-xl">
+              <Wallet size={20} />
+            </div>
+            <div>
+              <p className="text-[10px] text-slate-400 font-bold uppercase">Cash</p>
+              <p className="text-lg font-bold">{balance.toLocaleString()}원</p>
+            </div>
+          </div>
+          <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex items-center space-x-3">
+            <div className="p-3 bg-indigo-100 text-indigo-600 rounded-xl">
+              <BarChart3 size={20} />
+            </div>
+            <div>
+              <p className="text-[10px] text-slate-400 font-bold uppercase">Stock Value</p>
+              <p className="text-lg font-bold">{totalStockValue.toLocaleString()}원</p>
+            </div>
+          </div>
+          <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex items-center space-x-3">
+            <div className="p-3 bg-red-100 text-red-600 rounded-xl">
+              <Landmark size={20} />
+            </div>
+            <div>
+              <p className="text-[10px] text-slate-400 font-bold uppercase">Debt (Loan)</p>
+              <p className="text-lg font-bold text-red-600">{loan.toLocaleString()}원</p>
+            </div>
+          </div>
+          <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex items-center space-x-3">
+            <div className="p-3 bg-emerald-100 text-emerald-600 rounded-xl">
+              <TrendingUp size={20} />
+            </div>
+            <div>
+              <p className="text-[10px] text-slate-400 font-bold uppercase">Net Worth</p>
+              <p className={`text-lg font-bold ${netWorth >= 10000000 ? 'text-emerald-600' : 'text-slate-600'}`}>{netWorth.toLocaleString()}원</p>
+            </div>
+          </div>
+        </header>
+
+        <main className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-1 space-y-6">
+            <div className="space-y-4">
+              <h2 className="text-lg font-bold px-1 flex items-center gap-2">
+                <BarChart3 size={20} className="text-blue-500" />
+                실시간 시세
+              </h2>
+              <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                {stocks.map((stock) => (
+                  <button
+                    key={stock.id}
+                    onClick={() => setSelectedStockId(stock.id)}
+                    className={`w-full flex items-center justify-between p-4 border-b border-slate-100 last:border-0 transition-colors ${selectedStockId === stock.id ? 'bg-blue-50' : 'hover:bg-slate-50'}`}
+                  >
+                    <div className="text-left">
+                      <p className="font-bold">{stock.name}</p>
+                      <p className="text-xs text-slate-400">{stock.symbol}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="font-bold">{stock.price.toLocaleString()}원</p>
+                      <p className={`text-xs flex items-center justify-end ${stock.history.length > 1 && stock.price >= stock.history[stock.history.length-2]?.price ? 'text-red-500' : 'text-blue-500'}`}>
+                        {stock.history.length > 1 && stock.price >= stock.history[stock.history.length-2]?.price ? <ArrowUpRight size={12} className="mr-1"/> : <ArrowDownRight size={12} className="mr-1"/>}
+                        {stock.history.length > 1 ? Math.abs(((stock.price - stock.history[stock.history.length-2].price) / stock.history[stock.history.length-2].price * 100)).toFixed(2) : '0.00'}%
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 대출 시스템 UI */}
+            <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold flex items-center gap-2">
+                  <Landmark size={20} className="text-red-500" />
+                  은행 대출 센터
+                </h3>
+                <span className="text-[10px] bg-slate-100 px-2 py-1 rounded-md text-slate-500 font-bold">이자 0.1% / 틱</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button onClick={() => takeLoan(5000000)} className="bg-slate-900 text-white py-2 rounded-xl text-sm font-bold hover:bg-slate-800 transition-colors">
+                  500만 대출
+                </button>
+                <button onClick={() => repayLoan(5000000)} className="bg-slate-100 text-slate-600 py-2 rounded-xl text-sm font-bold hover:bg-slate-200 transition-colors">
+                  500만 상환
+                </button>
+              </div>
+              <div className="flex items-start gap-2 p-3 bg-amber-50 rounded-xl border border-amber-100">
+                <AlertCircle size={16} className="text-amber-500 mt-0.5" />
+                <p className="text-[11px] text-amber-700 leading-tight">대출은 자산의 한도 내에서만 가능하며, 상환하지 않을 경우 이자가 계속 늘어납니다.</p>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <h2 className="text-lg font-bold px-1 flex items-center gap-2">
+                <Newspaper size={20} className="text-slate-700" />
+                속보 리포트
+              </h2>
+              <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden max-h-[300px] overflow-y-auto">
+                {news.length === 0 ? (
+                  <div className="p-8 text-center text-slate-400 text-sm">
+                    <Bell size={32} className="mx-auto mb-2 opacity-20" />
+                    새로운 소식을 기다리는 중...
+                  </div>
+                ) : (
+                  news.map((item) => (
+                    <div key={item.id} className="p-4 border-b border-slate-50 animate-in fade-in slide-in-from-top-2 duration-500">
+                      <div className="flex justify-between items-start mb-1">
+                        <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase ${item.type === 'good' ? 'bg-red-100 text-red-600' : 'bg-blue-100 text-blue-600'}`}>
+                          {item.type === 'good' ? '호재' : '악재'}
+                        </span>
+                        <span className="text-[10px] text-slate-400 font-mono">{item.time}</span>
+                      </div>
+                      <p className="text-sm font-bold text-slate-800 mb-1">[{item.stockName}]</p>
+                      <p className="text-xs text-slate-600 leading-relaxed line-clamp-2">{item.content}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-2 space-y-6">
+            <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+              <div className="flex justify-between items-start mb-6">
+                <div>
+                  <h2 className="text-2xl font-black">{selectedStock.name} <span className="text-slate-300 font-normal ml-2">{selectedStock.symbol}</span></h2>
+                  <p className="text-3xl font-bold mt-1">{selectedStock.price.toLocaleString()}원</p>
+                </div>
+                <div className="flex flex-col items-end">
+                    <div className="bg-slate-100 px-3 py-1 rounded-full text-[10px] font-bold text-slate-500 mb-2">
+                    INTERVAL: 2.0s
+                    </div>
+                    {selectedStock.bias !== 0 && (
+                        <div className={`text-[10px] font-bold ${selectedStock.bias > 0 ? 'text-red-500 animate-pulse' : 'text-blue-500 animate-pulse'}`}>
+                            {selectedStock.bias > 0 ? '▲ 호재 반영 중' : '▼ 악재 반영 중'}
+                        </div>
+                    )}
+                </div>
+              </div>
+              
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={selectedStock.history}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                    <XAxis dataKey="time" hide />
+                    <YAxis domain={['auto', 'auto']} orientation="right" tick={{fontSize: 12}} stroke="#94a3b8" />
+                    <Tooltip 
+                      contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+                      labelStyle={{ fontWeight: 'bold' }}
+                    />
+                    <Line 
+                      type="monotone" 
+                      dataKey="price" 
+                      stroke={selectedStock.bias > 0 ? "#ef4444" : selectedStock.bias < 0 ? "#3b82f6" : "#64748b"} 
+                      strokeWidth={3} 
+                      dot={false}
+                      animationDuration={300}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                <div className="flex items-center space-x-2 mb-4 text-red-500">
+                  <ShoppingCart size={20} />
+                  <h3 className="font-bold text-lg">매수 주문</h3>
+                </div>
+                <div className="space-y-4">
+                  <div className="flex justify-between text-sm">
+                    <span className="text-slate-500">최대 매수 가능</span>
+                    <span className="font-bold">{Math.floor(balance / selectedStock.price)}주</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[1, 10, 50].map(n => (
+                      <button key={n} onClick={() => handleBuy(n)} className="bg-red-50 hover:bg-red-100 text-red-600 py-3 rounded-xl font-bold transition-colors text-sm">
+                        {n}주 매수
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                <div className="flex items-center space-x-2 mb-4 text-blue-500">
+                  <BarChart3 size={20} />
+                  <h3 className="font-bold text-lg">매도 주문</h3>
+                </div>
+                <div className="space-y-4">
+                  <div className="flex justify-between text-sm">
+                    <span className="text-slate-500">현재 보유 수량</span>
+                    <span className="font-bold">{portfolio[selectedStockId] || 0}주</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[1, 10, 50].map(n => (
+                      <button key={n} onClick={() => handleSell(n)} className="bg-blue-50 hover:bg-blue-100 text-blue-600 py-3 rounded-xl font-bold transition-colors text-sm">
+                        {n}주 매도
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+              <h3 className="text-sm font-bold mb-3 text-slate-500">실시간 거래 체결 정보</h3>
+              <div className="space-y-2">
+                {logs.length === 0 && <p className="text-xs text-slate-400 italic">체결된 주문이 없습니다.</p>}
+                {logs.map(log => (
+                  <div key={log.id} className="text-xs py-1 border-b border-slate-50 last:border-0 flex justify-between">
+                    <span>{log.msg}</span>
+                    <span className="text-slate-300">{log.time}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+};
+
+export default App;
